@@ -26,8 +26,8 @@ La app usa el permiso `drive.file`: **sólo ve lo que ella misma crea**, no el r
 2. Buscá **Google Drive API** → *Habilitar*.
 3. **Google Auth Platform** (pantalla de consentimiento): tipo **Externo**, nombre de la app y tu email. En *Público / Audience* tocá **Publicar app** (*En producción*); si queda en *Prueba* el permiso vence cada 7 días.
 4. **Clientes → Crear cliente** → tipo **TV y dispositivos de entrada limitada** (*TVs and Limited Input devices*). Copiá el **ID de cliente** y el **secreto**.
-5. En el repo: *Settings → Secrets and variables → Actions → New repository secret*: `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
-6. Falta el `GOOGLE_REFRESH_TOKEN`. Con Claude: pedile "conectá mi Drive"; te da un código, lo ingresás en <https://www.google.com/device> desde el celular y él guarda el secreto. Sin Claude, en cualquier compu con Python: `python -m clipper auth-device <ID> <SECRETO>` imprime el token para cargarlo como secreto.
+5. Autorizá con un código: Claude (o `python -m clipper auth-device <ID> <SECRETO>` en cualquier compu) te da un código que ingresás en <https://www.google.com/device> desde el celular.
+6. En el repo: *Settings → Secrets and variables → Actions → New repository secret* con nombre `GOOGLE_TOKEN_JSON` y valor `{"type":"authorized_user","client_id":"…","client_secret":"…","refresh_token":"…"}`. (También acepta los tres por separado: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.)
 
 Como la app no está verificada por Google, al autorizar vas a ver un aviso: *Configuración avanzada → Ir a clipeador*.
 

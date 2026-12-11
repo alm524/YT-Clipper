@@ -85,7 +85,7 @@ def load_credentials():
 
     raw = os.environ.get("GOOGLE_TOKEN_JSON")
     refresh = os.environ.get("GOOGLE_REFRESH_TOKEN")
-    if refresh:
+    if refresh and not raw:
         raw = "env"
         creds = Credentials(
             None,
