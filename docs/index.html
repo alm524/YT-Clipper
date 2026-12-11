@@ -42,7 +42,7 @@ a{color:#06c}
   <label for="token">Token de GitHub</label>
   <input id="token" type="password" placeholder="github_pat_...">
   <p class="hint">Token "fine-grained" con acceso sólo a este repositorio y permiso <b>Actions: Read and write</b>.
-  <a target="_blank" href="https://github.com/settings/personal-access-tokens/new">Crear token</a></p>
+  <a target="_blank" href="https://github.com/settings/personal-access-tokens/new?name=Clipeador&description=App+del+celular+del+clipeador&expires_in=none&actions=write">Crear token</a> (en <i>Repository access</i> elegí <i>Only select repositories</i> → YT-Clipper, y tocá <i>Generate token</i>)</p>
   <button class="main" id="save">Guardar</button>
 </section>
 
@@ -80,7 +80,7 @@ function show(){
   const c = cfg(), ready = c.repo && c.token;
   $('#setup').classList.toggle('hidden', ready);
   f.classList.toggle('hidden', !ready);
-  $('#repo').value = c.repo || 'alm524/yt-clipper';
+  $('#repo').value = c.repo || 'alm524/YT-Clipper';
   renderHist();
 }
 $('#gear').onclick = () => { $('#setup').classList.toggle('hidden'); f.classList.toggle('hidden'); };
