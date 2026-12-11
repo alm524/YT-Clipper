@@ -105,7 +105,7 @@ def load_credentials():
             "o definí la variable GOOGLE_TOKEN_JSON."
         )
     if not creds.valid:
-        if creds.expired and creds.refresh_token:
+        if creds.refresh_token:
             creds.refresh(Request())
             if not raw:
                 token_path().write_text(creds.to_json())
