@@ -5,7 +5,7 @@ Le pasás el link de un video y los tiempos de inicio/fin de cada clip; la app d
 Se usa de tres formas:
 
 1. **Línea de comandos** (`python -m clipper ...` o `clipear.bat` en Windows).
-2. **Interfaz web** (`servidor.bat` o `python -m clipper serve`): un formulario que abrís desde la PC o desde el celular.
+2. **Interfaz web / app del celular** (`servidor.bat`): un formulario con casillas de inicio y fin para varios clips, instalable en el celular como app.
 3. **Pidiéndoselo a Claude**: Claude puede correr el comando en tu PC por Remote Control (ver abajo).
 
 ## Formato de los clips
@@ -80,7 +80,7 @@ También acepta un archivo local en vez de un link: `clipear.bat "C:\videos\part
 servidor.bat
 ```
 
-Abrí <http://localhost:8000>. Para usarla desde el celular en la misma red Wi-Fi, abrí `http://<IP-de-tu-PC>:8000` (la IP la ves con `ipconfig`; puede que Windows pida permitir Python en el firewall). Para usarla desde fuera de tu casa, lo más simple es [Tailscale](https://tailscale.com/) en la PC y el celular.
+Abrí <http://localhost:8000>. Pegás el link, completás las casillas **Inicio / Fin / Nombre** de cada clip y con **＋ Agregar clip** sumás todos los que quieras del mismo video. Las filas vacías se ignoran.
 
 Definí `APP_PASSWORD` para pedir contraseña (usuario: cualquiera):
 
@@ -89,7 +89,30 @@ set APP_PASSWORD=algo-largo
 servidor.bat
 ```
 
-API JSON: `POST /api/jobs` con `{"url": "...", "clips": "0:10-0:20 A\n1:00-1:30 B"}` → `{"id": ...}`; `GET /api/jobs/{id}` devuelve estado, log y links.
+API JSON: `POST /api/jobs` con `{"url": "...", "clips": [{"start": "0:10", "end": "0:20", "name": "A"}, {"start": "1:00", "end": "1:30"}]}` (o `clips` como texto, un clip por línea) → `{"id": ...}`; `GET /api/jobs/{id}` devuelve estado, log y links.
+
+## 📱 Como app en el celular
+
+La web es una **PWA**: se instala en el celular como una app (ícono propio, pantalla completa) y en Android aparece en el menú **Compartir** de YouTube, así mandás el video directo al clipeador. El trabajo pesado lo sigue haciendo tu PC, que tiene que estar prendida con `servidor.bat` corriendo.
+
+Para instalarla, el celular tiene que abrirla por **HTTPS**. La forma más simple y gratis es **Tailscale**, que además te deja usarla fuera de tu casa:
+
+1. Instalá Tailscale en la PC (<https://tailscale.com/download>) y en el celular (Play Store / App Store) y entrá con la **misma cuenta** en los dos.
+2. En la PC, con `servidor.bat` corriendo, abrí otra terminal y ejecutá:
+   ```powershell
+   tailscale serve --bg 8000
+   ```
+   La primera vez te puede pedir habilitar HTTPS en tu cuenta de Tailscale (te da un link: aceptá). Al final muestra una dirección tipo `https://mv04.tu-red.ts.net`.
+3. En el celular, con Tailscale activado, abrí esa dirección:
+   - **Android (Chrome):** menú ⋮ → **Instalar app** (o *Agregar a la pantalla principal*).
+   - **iPhone (Safari):** botón Compartir → **Agregar a inicio**.
+4. Listo. En Android, desde YouTube: **Compartir → Clipeador** y el link se carga solo; ponés los tiempos y le das a *Clipear*.
+
+Sólo los dispositivos de tu cuenta de Tailscale pueden abrirla. Igual podés sumar `APP_PASSWORD` por las dudas.
+
+**Sin Tailscale (sólo en tu Wi-Fi):** abrí `http://<IP-de-tu-PC>:8000` en el celular (la IP sale de `ipconfig`; Windows puede pedir permitir Python en el firewall). Funciona y la podés agregar a la pantalla de inicio como acceso directo, pero sin HTTPS no se instala como app completa ni aparece en Compartir.
+
+**Que arranque sola con Windows:** apretá `Win+R`, escribí `shell:startup` y poné ahí un acceso directo a `servidor.bat`. `tailscale serve --bg` ya queda activo entre reinicios.
 
 ### Pedírselo a Claude
 

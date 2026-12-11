@@ -9,14 +9,19 @@ import uuid
 from html import escape
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from .clips import parse_clips
+from pathlib import Path
+
+from .clips import Clip, parse_clips, parse_time
 from .jobs import run_job
 
+STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Clipeador de YouTube a Drive")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 _security = HTTPBasic(auto_error=False)
 _JOBS: dict[str, dict] = {}
 _LOCK = threading.Lock()
@@ -30,14 +35,40 @@ def check_auth(creds: HTTPBasicCredentials | None = Depends(_security)) -> None:
         raise HTTPException(401, "Contraseña incorrecta", headers={"WWW-Authenticate": "Basic"})
 
 
+class ClipIn(BaseModel):
+    start: str
+    end: str
+    name: str | None = None
+
+
 class JobIn(BaseModel):
     url: str
-    clips: str
+    # Texto "inicio-fin nombre" (uno por línea) o lista de {start, end, name}
+    clips: str | list[ClipIn]
     drive_folder: str | None = None
 
 
+def _to_clips(raw: str | list[ClipIn]) -> list[Clip]:
+    if isinstance(raw, str):
+        return parse_clips(raw)
+    if not raw:
+        raise ValueError("no hay clips")
+    clips = []
+    for i, c in enumerate(raw, 1):
+        try:
+            start, end = parse_time(c.start), parse_time(c.end)
+        except ValueError as exc:
+            raise ValueError(f"clip {i}: {exc}") from exc
+        if end <= start:
+            raise ValueError(f"clip {i}: el fin debe ser mayor que el inicio")
+        clips.append(Clip(start, end, (c.name or "").strip() or None))
+    return clips
+
+
 def _start(job_in: JobIn) -> str:
-    clips = parse_clips(job_in.clips)
+    if not job_in.url.strip():
+        raise ValueError("falta el link del video")
+    clips = _to_clips(job_in.clips)
     job_id = uuid.uuid4().hex[:12]
     job = {"id": job_id, "status": "en cola", "log": [], "result": None, "error": None,
            "url": job_in.url, "created": time.time()}
@@ -82,51 +113,18 @@ def health() -> dict:
     return {"ok": True}
 
 
-PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Clipeador YouTube → Drive</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;color:#222}
-h1{font-size:1.4rem}label{display:block;margin:.9rem 0 .3rem;font-weight:600}
-input,textarea{width:100%;box-sizing:border-box;padding:.6rem;font:inherit;border:1px solid #bbb;border-radius:8px}
-textarea{min-height:8rem;font-family:ui-monospace,monospace}
-button{margin-top:1rem;padding:.7rem 1.4rem;font:inherit;border:0;border-radius:8px;background:#c00;color:#fff;cursor:pointer}
-button:disabled{opacity:.5}small{color:#666}
-pre{background:#f4f4f4;padding:.8rem;border-radius:8px;white-space:pre-wrap}
-a{color:#06c}
-</style></head><body>
-<h1>✂️ Clipeador YouTube → Google Drive</h1>
-<form id="f">
-<label for="url">Link del video</label>
-<input id="url" name="url" required placeholder="https://www.youtube.com/watch?v=...">
-<label for="clips">Clips (uno por línea: <code>inicio-fin nombre</code>)</label>
-<textarea id="clips" name="clips" required placeholder="0:15-0:42 Intro
-1:02:10-1:03:00 Mejor momento
-90-120"></textarea>
-<small>Formatos válidos: 75, 1:15, 01:01:15, 1m15s. El nombre es opcional.</small>
-<label for="folder">Carpeta en Drive <small>(opcional, por defecto «__ROOT__»)</small></label>
-<input id="folder" name="folder" placeholder="__ROOT__">
-<button id="go">Clipear y subir</button>
-</form>
-<div id="out"></div>
-<script>
-const f=document.getElementById('f'),out=document.getElementById('out'),go=document.getElementById('go');
-f.onsubmit=async e=>{e.preventDefault();go.disabled=true;out.innerHTML='<p>Enviando…</p>';
- const r=await fetch('api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({url:f.url.value,clips:f.clips.value,drive_folder:f.folder.value||null})});
- const j=await r.json();if(!r.ok){out.innerHTML='<pre>'+(j.detail||'Error')+'</pre>';go.disabled=false;return}
- poll(j.id)};
-async function poll(id){const r=await fetch('api/jobs/'+id),j=await r.json();
- let h='<p><b>Estado:</b> '+j.status+'</p><pre>'+j.log.map(esc).join('\\n')+'</pre>';
- if(j.result&&j.result.drive){h+='<p><a target="_blank" href="'+j.result.drive.folder_link+'">📁 Abrir carpeta en Drive</a></p><ul>'+
-  j.result.drive.files.map(x=>'<li><a target="_blank" href="'+x.webViewLink+'">'+esc(x.name)+'</a></li>').join('')+'</ul>'}
- out.innerHTML=h;if(j.status==='listo'||j.status==='error'){go.disabled=false}else setTimeout(()=>poll(id),2000)}
-function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-</script></body></html>"""
+
 
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(check_auth)])
 def index(_: Request) -> str:
     from .drive import DEFAULT_ROOT
 
-    return PAGE.replace("__ROOT__", escape(DEFAULT_ROOT))
+    return (STATIC / "index.html").read_text(encoding="utf-8").replace("__ROOT__", escape(DEFAULT_ROOT))
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker() -> FileResponse:
+    # Servido desde la raíz para que el service worker controle toda la app.
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
