@@ -66,7 +66,7 @@ def parse_clip(spec: str) -> Clip:
 
 def parse_clips(text: str) -> list[Clip]:
     clips = []
-    for raw in text.splitlines():
+    for raw in re.split(r"[\n;]+", text):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue

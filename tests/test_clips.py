@@ -39,3 +39,8 @@ def test_parse_clips_skips_blank_and_comments():
 
 def test_safe_filename():
     assert safe_filename('a/b:c*?"d') == "a b c d"
+
+
+def test_parse_clips_semicolons():
+    clips = parse_clips("0:10-0:20 A; 1:00-1:30 B;")
+    assert [(c.start, c.end, c.name) for c in clips] == [(10, 20, "A"), (60, 90, "B")]

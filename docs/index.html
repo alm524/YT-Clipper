@@ -1,0 +1,208 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#cc0000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clipeador">
+<title>Clipeador YouTube → Drive</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:1rem 1rem 3rem;color:#222}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:1.3rem;margin:.5rem 0 1rem}
+.gear{border:0;background:none;font-size:1.4rem;cursor:pointer}
+label{display:block;margin:1rem 0 .35rem;font-weight:600}
+input{width:100%;padding:.7rem;font:inherit;font-size:16px;border:1px solid #bbb;border-radius:10px}
+.clip{display:grid;grid-template-columns:1fr 1fr auto;gap:.5rem;padding:.7rem;border:1px solid #e3e3e3;border-radius:12px;margin-bottom:.6rem;background:#fafafa}
+.clip .name{grid-column:1/3}
+.clip .num{font-weight:700;color:#c00;grid-column:1/4;font-size:.9rem}
+.clip small{display:block;color:#777;font-size:.75rem;margin-bottom:.2rem}
+.del{border:0;background:none;font-size:1.3rem;color:#999;padding:0 .4rem;cursor:pointer;align-self:end}
+button.main,button.add,button.sec{width:100%;margin-top:.6rem;padding:.85rem;font:inherit;font-weight:600;border-radius:10px;cursor:pointer}
+button.main{background:#c00;color:#fff;border:0}
+button.add{background:#fff;color:#c00;border:2px dashed #c00}
+button.sec{background:#eee;color:#333;border:0}
+button:disabled{opacity:.5}
+.hint{color:#666;font-size:.85rem}
+.card{border:1px solid #e3e3e3;border-radius:12px;padding:.8rem;margin-top:1rem}
+.ok{color:#080}.err{color:#b00}
+a{color:#06c}
+.hidden{display:none}
+.jobs{list-style:none;padding:0}
+.jobs li{padding:.5rem 0;border-bottom:1px solid #eee;font-size:.9rem}
+</style></head><body>
+<header><h1>✂️ Clipeador</h1><button class="gear" id="gear" aria-label="Configuración">⚙️</button></header>
+
+<section id="setup" class="hidden">
+  <p>Configuración (se guarda sólo en este teléfono).</p>
+  <label for="repo">Repositorio</label>
+  <input id="repo" placeholder="usuario/yt-clipper">
+  <label for="token">Token de GitHub</label>
+  <input id="token" type="password" placeholder="github_pat_...">
+  <p class="hint">Token "fine-grained" con acceso sólo a este repositorio y permiso <b>Actions: Read and write</b>.
+  <a target="_blank" href="https://github.com/settings/personal-access-tokens/new">Crear token</a></p>
+  <button class="main" id="save">Guardar</button>
+</section>
+
+<form id="f" class="hidden" autocomplete="off">
+  <label for="url">Link del video</label>
+  <input id="url" type="url" inputmode="url" required placeholder="https://youtu.be/...">
+  <label>Clips</label>
+  <div id="clips"></div>
+  <button type="button" class="add" id="add">＋ Agregar clip</button>
+  <p class="hint">Tiempos: 75, 1:15, 1:02:15 o 1m15s. El nombre es opcional.</p>
+  <label for="folder">Carpeta en Drive <span class="hint">(opcional, por defecto «Clips YouTube»)</span></label>
+  <input id="folder" placeholder="Clips YouTube">
+  <button class="main" id="go">Clipear y subir a Drive</button>
+</form>
+<div id="out"></div>
+<div id="hist"></div>
+
+<template id="row">
+  <div class="clip">
+    <div class="num"></div>
+    <div><small>Inicio</small><input class="start" placeholder="m:ss"></div>
+    <div><small>Fin</small><input class="end" placeholder="m:ss"></div>
+    <button type="button" class="del" title="Quitar clip" aria-label="Quitar clip">✕</button>
+    <div class="name"><small>Nombre</small><input class="title" placeholder="Opcional"></div>
+  </div>
+</template>
+<script>
+const $ = s => document.querySelector(s);
+const API = 'https://api.github.com';
+const WORKFLOW = 'clip.yml';
+const cfg = () => ({repo: localStorage.repo || '', token: localStorage.token || ''});
+const list = $('#clips'), tpl = $('#row'), go = $('#go'), out = $('#out'), f = $('#f');
+
+function show(){
+  const c = cfg(), ready = c.repo && c.token;
+  $('#setup').classList.toggle('hidden', ready);
+  f.classList.toggle('hidden', !ready);
+  $('#repo').value = c.repo || 'alm524/yt-clipper';
+  renderHist();
+}
+$('#gear').onclick = () => { $('#setup').classList.toggle('hidden'); f.classList.toggle('hidden'); };
+$('#save').onclick = () => {
+  localStorage.repo = $('#repo').value.trim().replace(/^https?:\/\/github.com\//, '').replace(/\/$/, '');
+  if ($('#token').value.trim()) localStorage.token = $('#token').value.trim();
+  $('#token').value = ''; show();
+};
+
+async function gh(path, opts = {}){
+  const r = await fetch(API + path, {...opts, headers: {
+    'Authorization': 'Bearer ' + cfg().token, 'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {})}});
+  if (r.status === 204) return null;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? 'Token inválido o vencido (tocá ⚙️)' :
+    r.status === 404 ? 'No encuentro el repo o el token no tiene permiso de Actions' : (j.message || 'Error ' + r.status));
+  return j;
+}
+
+function renumber(){
+  [...list.children].forEach((el, i) => {
+    el.querySelector('.num').textContent = 'Clip ' + (i + 1);
+    el.querySelector('.del').style.visibility = list.children.length > 1 ? 'visible' : 'hidden';
+  });
+}
+function addRow(focus){
+  const el = tpl.content.firstElementChild.cloneNode(true);
+  el.querySelector('.del').onclick = () => { el.remove(); renumber(); };
+  list.appendChild(el); renumber();
+  if (focus) el.querySelector('.start').focus();
+}
+$('#add').onclick = () => addRow(true);
+for (let i = 0; i < 2; i++) addRow(false);
+
+// Compartido desde YouTube: el link llega en ?url= o dentro de ?text=
+(function(){
+  const p = new URLSearchParams(location.search);
+  const m = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ').match(/https?:\/\/\S+/);
+  if (m) { $('#url').value = m[0]; history.replaceState(null, '', location.pathname); }
+})();
+
+const TIME = /^\s*(\d+(?:[.,]\d+)?|\d+:\d{1,2}(?:[.,]\d+)?|\d+:\d{1,2}:\d{1,2}(?:[.,]\d+)?|(?:\d+h)?\s*(?:\d+m)?\s*(?:\d+(?:[.,]\d+)?s)?)\s*$/i;
+
+f.onsubmit = async e => {
+  e.preventDefault();
+  const rows = [...list.children].map(el => ({
+    s: el.querySelector('.start').value.trim(), e: el.querySelector('.end').value.trim(),
+    n: el.querySelector('.title').value.trim().replace(/[;\n]/g, ' ')})).filter(c => c.s || c.e);
+  if (!rows.length) return msg('err', 'Cargá al menos un clip.');
+  for (const [i, c] of rows.entries())
+    if (!c.s || !c.e || !TIME.test(c.s) || !TIME.test(c.e)) return msg('err', `Revisá los tiempos del clip ${i + 1}.`);
+  const clips = rows.map(c => `${c.s}-${c.e}${c.n ? ' ' + c.n : ''}`).join('; ');
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  go.disabled = true; msg('', 'Enviando…');
+  try {
+    await gh(`/repos/${cfg().repo}/actions/workflows/${WORKFLOW}/dispatches`, {method: 'POST',
+      body: JSON.stringify({ref: 'main', inputs: {url: $('#url').value.trim(), clips,
+        drive_folder: $('#folder').value.trim(), request_id: id}})});
+    saveHist({id, at: Date.now(), n: rows.length, url: $('#url').value.trim()});
+    track(id);
+  } catch (err) { msg('err', err.message); go.disabled = false; }
+};
+
+function msg(cls, html){ out.innerHTML = `<div class="card ${cls}">${html}</div>`; }
+
+async function findRun(id){
+  const j = await gh(`/repos/${cfg().repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=20`);
+  return (j.workflow_runs || []).find(r => r.display_title === 'Clip ' + id);
+}
+async function resultOf(run){
+  const jobs = await gh(`/repos/${cfg().repo}/actions/runs/${run.id}/jobs`);
+  for (const job of jobs.jobs || []) {
+    const ann = await gh(`/repos/${cfg().repo}/check-runs/${job.id}/annotations`);
+    const ok = ann.find(a => a.title === 'Resultado');
+    if (ok) return {ok: true, data: JSON.parse(ok.message)};
+    const bad = ann.find(a => a.title === 'Clipeador');
+    if (bad) return {ok: false, error: bad.message};
+  }
+  return {ok: run.conclusion === 'success', error: 'Falló el proceso (' + run.conclusion + '). Mirá el detalle en GitHub.'};
+}
+const STATUS = {queued: 'en cola', in_progress: 'procesando', waiting: 'esperando', pending: 'en cola', requested: 'en cola'};
+
+async function track(id){
+  let tries = 0, started = Date.now();
+  const tick = async () => {
+    tries++;
+    try {
+      const run = await findRun(id);
+      if (!run) { msg('', 'Esperando que arranque…'); return setTimeout(tick, 3000); }
+      if (run.status !== 'completed') {
+        const secs = Math.round((Date.now() - started) / 1000);
+        msg('', `⏳ ${STATUS[run.status] || run.status}… (${secs}s) — suele tardar 1 a 3 minutos.<br><a target="_blank" href="${run.html_url}">Ver en GitHub</a>`);
+        return setTimeout(tick, 5000);
+      }
+      const res = await resultOf(run);
+      updHist(id, res);
+      if (res.ok && res.data) msg('ok', `✅ ${res.data.count} clip(s) en Drive.<br><a target="_blank" href="${res.data.folder_link}">📁 Abrir carpeta</a>`);
+      else msg('err', '❌ ' + esc(res.error || 'Error') + `<br><a target="_blank" href="${run.html_url}">Ver en GitHub</a>`);
+      go.disabled = false;
+    } catch (err) {
+      if (tries < 5) return setTimeout(tick, 5000);
+      msg('err', esc(err.message)); go.disabled = false;
+    }
+  };
+  tick();
+}
+
+function hist(){ try { return JSON.parse(localStorage.hist || '[]'); } catch { return []; } }
+function saveHist(h){ localStorage.hist = JSON.stringify([h, ...hist()].slice(0, 15)); renderHist(); }
+function updHist(id, res){ localStorage.hist = JSON.stringify(hist().map(h => h.id === id ? {...h, res} : h)); renderHist(); }
+function renderHist(){
+  const h = hist(); if (!h.length || !cfg().token) { $('#hist').innerHTML = ''; return; }
+  $('#hist').innerHTML = '<h3>Recientes</h3><ul class="jobs">' + h.map(x => {
+    const when = new Date(x.at).toLocaleString('es', {dateStyle: 'short', timeStyle: 'short'});
+    const st = !x.res ? `<a href="#" data-id="${x.id}">ver estado</a>` :
+      x.res.ok && x.res.data ? `<a target="_blank" href="${x.res.data.folder_link}">📁 ${x.res.data.count} clip(s)</a>` : '<span class="err">error</span>';
+    return `<li>${when} · ${x.n} clip(s) · ${st}<br><span class="hint">${esc(x.url)}</span></li>`;
+  }).join('') + '</ul>';
+  $('#hist').querySelectorAll('a[data-id]').forEach(a => a.onclick = ev => { ev.preventDefault(); track(a.dataset.id); });
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+show();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script></body></html>

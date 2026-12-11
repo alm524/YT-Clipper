@@ -21,6 +21,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Token guardado en {path}")
         print("Para un servidor, copiá su contenido a la variable GOOGLE_TOKEN_JSON.")
         return 0
+    if argv and argv[0] == "auth-device":
+        p = argparse.ArgumentParser(prog="clipper auth-device",
+                                    description="Autorizar Drive con un código (google.com/device), sin navegador")
+        p.add_argument("client_id")
+        p.add_argument("client_secret")
+        a = p.parse_args(argv[1:])
+        from .drive import device_flow
+
+        tok = device_flow(a.client_id, a.client_secret,
+                          lambda url, code: print(f"Abrí {url} e ingresá el código {code}", file=sys.stderr))
+        print(tok["refresh_token"])
+        return 0
     if argv and argv[0] == "serve":
         p = argparse.ArgumentParser(prog="clipper serve", description="Levantar la interfaz web")
         p.add_argument("--host", default="127.0.0.1")

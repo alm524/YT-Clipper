@@ -2,11 +2,59 @@
 
 Le pasás el link de un video y los tiempos de inicio/fin de cada clip; la app descarga **sólo esos tramos**, los corta y los sube a una carpeta de tu Google Drive (`Clips YouTube/<título del video>/`).
 
-Se usa de tres formas:
+**Corre 100 % en la nube, sin PC:** el trabajo lo hace GitHub Actions y la app del celular es una página instalable (PWA) publicada en GitHub Pages.
 
-1. **Línea de comandos** (`python -m clipper ...` o `clipear.bat` en Windows).
-2. **Interfaz web / app del celular** (`servidor.bat`): un formulario con casillas de inicio y fin para varios clips, instalable en el celular como app.
-3. **Pidiéndoselo a Claude**: Claude puede correr el comando en tu PC por Remote Control (ver abajo).
+Formas de usarlo:
+
+1. **App del celular** (`https://<tu-usuario>.github.io/yt-clipper/`): casillas de inicio/fin por clip, botón para agregar más, y en Android aparece en *Compartir* de YouTube.
+2. **Pidiéndoselo a Claude** en el proyecto: "clipeá https://youtu.be/XXXX de 1:10 a 1:45 y de 3:00 a 3:20". Claude dispara el workflow.
+3. **Desde GitHub** (web o app): *Actions → Clipear → Run workflow*.
+4. **Local** (opcional): línea de comandos o servidor web en una PC (ver más abajo).
+
+## ☁️ Puesta en marcha en la nube (todo desde el celular)
+
+### 1. Repo y app
+
+1. El repo `yt-clipper` en tu GitHub (con este código).
+2. *Settings → Pages → Build and deployment*: **Deploy from a branch**, rama `main`, carpeta `/docs`. A los minutos queda en `https://<tu-usuario>.github.io/yt-clipper/`. (En planes gratis, Pages requiere repo público. Las claves van en *Secrets*, que nunca se ven.)
+
+### 2. Credencial de Google Drive (una vez, ~5 min)
+
+La app usa el permiso `drive.file`: **sólo ve lo que ella misma crea**, no el resto de tu Drive.
+
+1. Entrá a <https://console.cloud.google.com/> y creá un proyecto (p. ej. "clipeador").
+2. Buscá **Google Drive API** → *Habilitar*.
+3. **Google Auth Platform** (pantalla de consentimiento): tipo **Externo**, nombre de la app y tu email. En *Público / Audience* tocá **Publicar app** (*En producción*); si queda en *Prueba* el permiso vence cada 7 días.
+4. **Clientes → Crear cliente** → tipo **TV y dispositivos de entrada limitada** (*TVs and Limited Input devices*). Copiá el **ID de cliente** y el **secreto**.
+5. En el repo: *Settings → Secrets and variables → Actions → New repository secret*: `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+6. Falta el `GOOGLE_REFRESH_TOKEN`. Con Claude: pedile "conectá mi Drive"; te da un código, lo ingresás en <https://www.google.com/device> desde el celular y él guarda el secreto. Sin Claude, en cualquier compu con Python: `python -m clipper auth-device <ID> <SECRETO>` imprime el token para cargarlo como secreto.
+
+Como la app no está verificada por Google, al autorizar vas a ver un aviso: *Configuración avanzada → Ir a clipeador*.
+
+### 3. Token para la app del celular
+
+1. <https://github.com/settings/personal-access-tokens/new> → *Fine-grained token*.
+2. *Repository access*: **Only select repositories** → `yt-clipper`.
+3. *Permissions → Actions*: **Read and write**. Generalo y copialo.
+4. Abrí la app en el celular, tocá ⚙️ y pegalo (queda guardado sólo en tu teléfono).
+
+### 4. Instalar en el celular
+
+- **Android (Chrome):** menú ⋮ → **Instalar app**. Después, en YouTube: *Compartir → Clipeador*.
+- **iPhone (Safari):** Compartir → **Agregar a inicio**.
+
+### Si YouTube bloquea la descarga
+
+YouTube a veces bloquea servidores en la nube ("Sign in to confirm you're not a bot"). El workflow ya incluye un generador de tokens anti-bot ([bgutil](https://github.com/Brainicism/bgutil-ytdlp-pot-provider)). Si igual falla, agregá **uno** de estos secretos:
+
+| Secreto | Qué es | Costo |
+|---|---|---|
+| `YTDLP_COOKIES` | Contenido de un `cookies.txt` de YouTube, **de una cuenta de Google secundaria** (hay riesgo de que la bloqueen) | Gratis, puede vencer |
+| `YTDLP_PROXY` | Proxy residencial, `http://usuario:clave@host:puerto` | ~USD 3–5 por GB (un clip de 1 min en 1080p ≈ 20–40 MB) |
+
+### Privacidad (repo público)
+
+El link del video, los tiempos y los nombres se ocultan en los logs, y el resultado público sólo muestra el link de la carpeta de Drive (que nadie más puede abrir). Igual, los datos del pedido viajan en el evento del workflow; si preferís privacidad total, usá un repo privado (2000 minutos gratis de Actions por mes) y publicá la carpeta `docs/` en un repo público aparte.
 
 ## Formato de los clips
 
@@ -21,7 +69,9 @@ Un clip por línea (o un argumento por clip): `inicio-fin nombre opcional`.
 
 Tiempos válidos: `75`, `1:15`, `01:01:15`, `1m15s`, `1h2m`. Los archivos quedan como `01 - Intro.mp4`, `02 - Mejor momento.mp4`, etc.
 
-## Instalación (Windows)
+## 💻 Uso local (opcional)
+
+### Instalación (Windows)
 
 1. Instalá **Python 3.11+** y **ffmpeg** (en PowerShell):
    ```powershell
@@ -38,7 +88,7 @@ Tiempos válidos: `75`, `1:15`, `01:01:15`, `1m15s`, `1h2m`. Los archivos quedan
 
 En Mac/Linux: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` y usá `.venv/bin/python -m clipper`.
 
-## Conectar Google Drive (una sola vez)
+### Conectar Google Drive en una PC
 
 La app usa el permiso `drive.file`: **sólo ve los archivos y carpetas que ella misma crea**, no el resto de tu Drive.
 
@@ -53,8 +103,6 @@ La app usa el permiso `drive.file`: **sólo ve los archivos y carpetas que ella 
    clipear.bat auth client_secret.json
    ```
    Se abre el navegador; elegí tu cuenta. Como la app no está verificada por Google vas a ver un aviso: *Configuración avanzada → Ir a clipeador*. El token queda en `%USERPROFILE%\.yt-clipper\token.json`.
-
-## Uso
 
 ### Línea de comandos
 
@@ -91,7 +139,7 @@ servidor.bat
 
 API JSON: `POST /api/jobs` con `{"url": "...", "clips": [{"start": "0:10", "end": "0:20", "name": "A"}, {"start": "1:00", "end": "1:30"}]}` (o `clips` como texto, un clip por línea) → `{"id": ...}`; `GET /api/jobs/{id}` devuelve estado, log y links.
 
-## 📱 Como app en el celular
+### Servidor local como app del celular
 
 La web es una **PWA**: se instala en el celular como una app (ícono propio, pantalla completa) y en Android aparece en el menú **Compartir** de YouTube, así mandás el video directo al clipeador. El trabajo pesado lo sigue haciendo tu PC, que tiene que estar prendida con `servidor.bat` corriendo.
 
@@ -114,11 +162,7 @@ Sólo los dispositivos de tu cuenta de Tailscale pueden abrirla. Igual podés su
 
 **Que arranque sola con Windows:** apretá `Win+R`, escribí `shell:startup` y poné ahí un acceso directo a `servidor.bat`. `tailscale serve --bg` ya queda activo entre reinicios.
 
-### Pedírselo a Claude
-
-Con la app de escritorio de Claude abierta en tu PC, en un proyecto de Claude podés escribir algo como *"clipeá https://youtu.be/XXXX de 1:10 a 1:45 y de 3:00 a 3:20"*. Claude abre una sesión de Remote Control en la carpeta del repo y corre `clipear.bat ...` en tu PC, que es donde está tu token de Drive y desde donde YouTube no bloquea las descargas.
-
-## Desplegar en un servidor (opcional)
+## Desplegar en un servidor propio (opcional)
 
 Hay un `Dockerfile`. Variables de entorno:
 

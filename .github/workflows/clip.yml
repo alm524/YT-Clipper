@@ -1,0 +1,73 @@
+name: Clipear
+
+run-name: "Clip ${{ inputs.request_id || github.run_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Link del video de YouTube"
+        required: true
+      clips:
+        description: "Clips: inicio-fin nombre, separados por ; (ej: 0:10-0:25 Intro; 1:02-1:30 Gol)"
+        required: true
+      drive_folder:
+        description: "Carpeta raíz en Drive (opcional)"
+        required: false
+        default: ""
+      request_id:
+        description: "Identificador (lo completa la app; dejalo vacío)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clipear-${{ inputs.request_id || github.run_id }}
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # Genera tokens "proof of origin" para que YouTube no trate al runner como bot
+      bgutil:
+        image: brainicism/bgutil-ytdlp-pot-provider:latest
+        ports:
+          - 4416:4416
+    steps:
+      - name: Ocultar datos del pedido en los logs
+        run: |
+          for k in url clips drive_folder; do
+            v=$(jq -r --arg k "$k" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH")
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      # yt-dlp necesita un runtime de JavaScript para los desafíos de YouTube
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q -r requirements.txt -r requirements-cloud.txt
+          pip install -q -U "yt-dlp[default]"
+
+      - name: Cortar y subir a Drive
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          YTDLP_COOKIES: ${{ secrets.YTDLP_COOKIES }}
+          YTDLP_PROXY: ${{ secrets.YTDLP_PROXY }}
+        run: python -m clipper.ci "$GITHUB_EVENT_PATH"

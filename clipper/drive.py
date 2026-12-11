@@ -38,12 +38,64 @@ def authorize(client_secret_file: str) -> Path:
     return path
 
 
+def device_flow(client_id: str, client_secret: str, show: Callable[[str, str], None]) -> dict:
+    """Autorización con código (google.com/device), sin navegador en esta máquina.
+
+    `show(url, code)` se llama con la dirección y el código a ingresar en el celular.
+    Devuelve la respuesta del token (incluye `refresh_token`).
+    """
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    def post(url: str, data: dict) -> dict:
+        req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return json.load(e)
+
+    dev = post("https://oauth2.googleapis.com/device/code", {"client_id": client_id, "scope": " ".join(SCOPES)})
+    if "device_code" not in dev:
+        raise RuntimeError(f"Google rechazó el pedido: {dev}")
+    show(dev["verification_url"], dev["user_code"])
+    interval = int(dev.get("interval", 5))
+    deadline = time.time() + int(dev.get("expires_in", 1800))
+    while time.time() < deadline:
+        time.sleep(interval)
+        tok = post("https://oauth2.googleapis.com/token", {
+            "client_id": client_id, "client_secret": client_secret, "device_code": dev["device_code"],
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        })
+        err = tok.get("error")
+        if not err:
+            return tok
+        if err == "slow_down":
+            interval += 5
+        elif err != "authorization_pending":
+            raise RuntimeError(f"Autorización fallida: {tok}")
+    raise RuntimeError("El código venció; volvé a intentar.")
+
+
 def load_credentials():
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     raw = os.environ.get("GOOGLE_TOKEN_JSON")
-    if raw:
+    refresh = os.environ.get("GOOGLE_REFRESH_TOKEN")
+    if refresh:
+        raw = "env"
+        creds = Credentials(
+            None,
+            refresh_token=refresh,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=os.environ["GOOGLE_CLIENT_ID"],
+            client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
+            scopes=SCOPES,
+        )
+    elif raw:
         creds = Credentials.from_authorized_user_info(json.loads(raw), SCOPES)
     elif token_path().exists():
         creds = Credentials.from_authorized_user_file(str(token_path()), SCOPES)

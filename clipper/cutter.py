@@ -29,6 +29,14 @@ def video_info(url: str) -> dict:
 def _ydl_base_opts() -> dict:
     opts: dict = {"quiet": True, "no_warnings": True, "noplaylist": True}
     cookies = os.environ.get("YTDLP_COOKIES_FILE")
+    if not cookies and os.environ.get("YTDLP_COOKIES"):
+        # Contenido de cookies.txt en una variable (p.ej. un secreto de GitHub)
+        import tempfile
+
+        fd, cookies = tempfile.mkstemp(prefix="yt-cookies-", suffix=".txt")
+        with os.fdopen(fd, "w") as fh:
+            fh.write(os.environ["YTDLP_COOKIES"])
+        os.environ["YTDLP_COOKIES_FILE"] = cookies
     if cookies:
         opts["cookiefile"] = cookies
     proxy = os.environ.get("YTDLP_PROXY")
