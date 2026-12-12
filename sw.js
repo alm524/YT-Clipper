@@ -1,5 +1,5 @@
 // Guarda la interfaz para que abra rápido; la API de GitHub siempre va a la red.
-const CACHE = "clipeador-cloud-v1";
+const CACHE = "clipeador-cloud-v2";
 const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));

@@ -16,7 +16,7 @@ Formas de usarlo:
 ### 1. Repo y app
 
 1. El repo `yt-clipper` en tu GitHub (con este código).
-2. *Settings → Pages → Build and deployment*: **Deploy from a branch**, rama `main`, carpeta `/docs`. A los minutos queda en `https://<tu-usuario>.github.io/yt-clipper/`. (En planes gratis, Pages requiere repo público. Las claves van en *Secrets*, que nunca se ven.)
+2. *Settings → Pages → Build and deployment*: **Deploy from a branch**, rama `main`, carpeta `/ (root)`. A los minutos queda en `https://<tu-usuario>.github.io/yt-clipper/`. (En planes gratis, Pages requiere repo público. Las claves van en *Secrets*, que nunca se ven.)
 
 ### 2. Credencial de Google Drive (una vez, ~5 min)
 
@@ -54,7 +54,7 @@ YouTube a veces bloquea servidores en la nube ("Sign in to confirm you're not a 
 
 ### Privacidad (repo público)
 
-El link del video, los tiempos y los nombres se ocultan en los logs, y el resultado público sólo muestra el link de la carpeta de Drive (que nadie más puede abrir). Igual, los datos del pedido viajan en el evento del workflow; si preferís privacidad total, usá un repo privado (2000 minutos gratis de Actions por mes) y publicá la carpeta `docs/` en un repo público aparte.
+El link del video, los tiempos y los nombres se ocultan en los logs, y el resultado público sólo muestra el link de la carpeta de Drive (que nadie más puede abrir). Igual, los datos del pedido viajan en el evento del workflow; si preferís privacidad total, usá un repo privado (2000 minutos gratis de Actions por mes) y publicá `index.html`, `manifest.webmanifest`, `sw.js`, los íconos y `privacidad.html` en un repo público aparte.
 
 ## Formato de los clips
 
